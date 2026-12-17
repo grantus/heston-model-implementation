@@ -1,0 +1,1 @@
+The repository contains a [reproduction](reproduction.ipynb) of an experiment from the paper [An Analysis of the Heston Stochastic Volatility Model: Implementation and Calibration using Matlab](https://arxiv.org/abs/1502.02963) and a [presentation](../presentation/main.pdf) explaining the core ideas and empirical results of the paper.

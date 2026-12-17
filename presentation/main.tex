@@ -1,0 +1,315 @@
+\documentclass{beamer}
+
+\usepackage{amsmath, amssymb}
+%\usepackage[utf8]{inputenc}
+\usepackage{zxjatype}
+\usepackage[ipaex]{zxjafont}
+\usepackage{mymacro}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{colortbl}
+\usetikzlibrary{decorations.pathreplacing}
+
+\usefonttheme{professionalfonts}
+\setbeamertemplate{navigation symbols}{}
+
+% --- page number ---
+\setbeamertemplate{footline}{%
+	\raisebox{10pt}{\makebox[\paperwidth]{\hfill\makebox[7em]{\normalsize\texttt{\insertframenumber/\inserttotalframenumber}}}}%
+}
+
+% Presenter's note
+% \setbeameroption{show notes on second screen}
+
+% Pictures are looked up in these folders, so \includegraphics needs only the file name
+\graphicspath{{pics/}{figures/}}
+
+\title{An Analysis of the Heston Stochastic Volatility Model: Implementation and Calibration using Matlab}
+\subtitle{Ricardo Crisóstomo}
+\author{Paper review by Vasilisa Golikova}
+\date{December 3, 2026}
+
+\begin{document}
+
+    \begin{frame}[plain]
+        \maketitle
+    \end{frame}
+
+    \begin{frame}{Motivation and Research Question}
+        \footnotesize
+        Black--Scholes assumes constant volatility. What volatility would we need to match each of these five Biogen calls with 64 days to expiry?
+
+        \vspace{1em}
+        {\renewcommand{\arraystretch}{1.5}
+        \setlength{\tabcolsep}{4pt}
+        \begin{tabular}{w{l}{\dimexpr0.30\linewidth-2\tabcolsep}*{5}{w{r}{\dimexpr0.14\linewidth-2\tabcolsep}}}
+            \toprule
+            \textbf{Strike (\$)} & \textbf{275} & \textbf{300} & \textbf{325} & \textbf{350} & \textbf{375} \\
+            \midrule
+            Market midpoint (\$) & 56.90 & 36.30 & 19.60 & 9.45 & 4.30 \\
+            \rowcolor{blue!10}
+            Implied volatility & \textbf{39.4\%} & 36.0\% & 32.8\% & \textbf{32.3\%} & 32.9\% \\
+            \bottomrule
+        \end{tabular}\par}
+        \vspace{0.4em}
+        {\scriptsize Implied volatilities calculated from the paper's quotes in Appendix D, p.~32.\par}
+
+        \vspace{1em}
+        Even for a single expiry, one volatility cannot match all five prices.
+
+        \vspace{1.5em}
+        \colorbox{blue!8}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small\raggedright\vspace{0.3em}The research question is whether the Heston model can accurately price options across different strikes and expiries using a single set of parameters per stock, and whether a global search improves the fit enough to justify the additional computation time.\vspace{0.3em}}}
+    \end{frame}
+
+    \begin{frame}{The Heston Model}
+        \footnotesize
+        \begin{columns}[T, onlytextwidth]
+            \begin{column}{0.48\linewidth}
+                \centering
+                \textbf{Black--Scholes}
+                \[
+                    dS_t = rS_t\,dt + \highlight[blue]{\sigma}\,S_t\,dW_t^S
+                \]
+                Volatility is constant.
+            \end{column}
+            \begin{column}{0.48\linewidth}
+                \centering
+                \textbf{Heston}
+                \[
+                    dS_t = rS_t\,dt + \highlight[blue]{\sqrt{V_t}}\,S_t\,dW_t^S
+                \]
+                Volatility changes over time.
+            \end{column}
+        \end{columns}
+
+        \vspace{1.6em}
+        Variance follows a mean-reverting Cox--Ingersoll--Ross (CIR) process.
+        \[
+            dV_t =
+            \underbrace{\kappa(\theta-V_t)\,dt}_{\text{mean reversion}}
+            + \underbrace{\eta\sqrt{V_t}\,dW_t^V}_{\text{random shock}}
+        \]
+
+        \textbf{Five parameters}
+        \begin{itemize}
+            \item $v_0$ is the initial variance and $\theta$ is its long-run mean.
+            \item $\kappa$ sets the speed of mean reversion and $\eta$ the size of shocks.
+            \item $\rho$ is the correlation between stock returns and variance shocks.
+        \end{itemize}
+    \end{frame}
+
+    \begin{frame}{Model Implementation}
+        \footnotesize
+        The log price density has no simple closed form. Its Fourier transform, the \textbf{characteristic function}, does. We measure the stock price relative to the forward price $F$.
+        \[
+            \varphi_T(u) = \mathbb{E}^{\mathbb{Q}}\!\left[e^{iu\log(S_T/F)}\right], \qquad F=S_0e^{rT}
+        \]
+
+        \begin{itemize}
+            \setlength{\itemsep}{0.7em}
+            \item Evaluate the characteristic function once per expiry and reuse the values across strikes.
+            \item Compute two integrals numerically to obtain $\Pi_1$ and $\Pi_2$ for each call. This avoids simulating stock price paths.
+        \end{itemize}
+
+        \vspace{0.8em}
+        \textbf{European call price}
+        \[
+            \highlight[blue]{\displaystyle C_0=S_0\Pi_1-Ke^{-rT}\Pi_2}
+        \]
+        Here $\Pi_1$ is the call delta and $\Pi_2$ is the risk-neutral probability of exercise.
+
+        \vspace{0.8em}
+    \end{frame}
+
+    \begin{frame}{Data}
+        \footnotesize
+        Appendix D lists \textbf{60 call options} on three stocks. Each stock has one quote date and five strikes per expiry.
+
+        \vspace{0.9em}
+        {\renewcommand{\arraystretch}{1.3}
+        \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lllcc@{}}
+            \toprule
+            \textbf{Dataset} & \textbf{Stock} & \textbf{Quote date} & \textbf{Expiries} & \textbf{Calls} \\
+            \midrule
+            D1 & Biogen Idec & 14 Feb 2014 & 3 & 15 \\
+            D2 & Priceline   & 24 Feb 2014 & 3 & 15 \\
+            D3 & Yahoo       & 4 Mar 2014  & 6 & 30 \\
+            \bottomrule
+        \end{tabular*}\par}
+
+        \vspace{1.3em}
+        \textbf{Example from D1}\quad Option 5 gives the right to buy Biogen at \$375 in 64 days. The stock trades at \$328.29.
+
+        \vspace{0.8em}
+        \begin{center}
+            \begin{tikzpicture}[x=1cm, y=1cm, font=\footnotesize]
+                \draw[blue!50, line width=1.2pt] (0,0) -- (7.2,0);
+                \foreach \x/\label/\price in {0/Bid/4.10,3.6/Midpoint/4.30,7.2/Ask/4.50}{
+                    \fill[blue!80!black] (\x,0) circle (2pt);
+                    \node[above=3pt] at (\x,0) {\label};
+                    \node[below=3pt] at (\x,0) {\textbf{\$\price}};
+                }
+                \draw[decorate, decoration={brace, mirror, amplitude=3pt}, gray] (3.6,-0.62) -- (7.2,-0.62)
+                    node[below=4pt, midway, black, font=\scriptsize] {Half-spread = \$0.20};
+            \end{tikzpicture}
+        \end{center}
+    \end{frame}
+
+    \begin{frame}{Calibration to Market Prices}
+        \footnotesize
+        For each stock, fit one set of five parameters to all strikes and expiries. Minimize the mean squared error against market midpoints.
+        \[
+            \highlight[blue]{\displaystyle
+                \min_{\mathbf{p}}\ \frac{1}{N}\sum_{i=1}^{N}
+                \left(C_i(\mathbf{p})-\mathrm{mid}_i\right)^2}
+            \qquad \mathbf{p}=(v_0,\theta,\kappa,\eta,\rho)
+        \]
+
+        \begin{itemize}
+            \setlength{\itemsep}{0.6em}
+            \item \textbf{Local least squares} uses price sensitivities to refine a single starting guess.
+            \item \textbf{Adaptive simulated annealing (ASA)} tries random changes and can accept a worse fit to escape a local minimum.
+        \end{itemize}
+
+        \vspace{1em}
+        \textbf{How the paper evaluates the fit}
+        \begin{itemize}
+            \item Is the mean absolute error (MAE) at most the average half-spread?
+            \item How many model prices fall between the bid and the ask?
+        \end{itemize}
+    \end{frame}
+
+    \begin{frame}{Main Empirical Results}
+        \footnotesize
+        The paper compares the two optimizers in MATLAB on the same market quotes:
+
+        \vspace{0.8em}
+        {\setlength{\tabcolsep}{3.5pt}
+        \renewcommand{\arraystretch}{1.25}
+        \begin{tabular}{w{l}{\dimexpr0.18\linewidth-2\tabcolsep}*{4}{w{c}{\dimexpr0.14\linewidth-2\tabcolsep}}w{c}{\dimexpr0.26\linewidth-2\tabcolsep}}
+            \toprule
+            & \multicolumn{2}{c}{\textbf{MAE (\$)}} & \multicolumn{2}{c}{\textbf{Time (s)}} & \textbf{Inside spread} \\
+            \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+            \textbf{Stock} & Local & ASA & Local & ASA & Both methods \\
+            \midrule
+            Biogen    & 0.3369 & 0.3436 & 6.5 & 245.1 & 12/15 \\
+            Priceline & 0.3903 & 0.4235 & 4.1 & 258.0 & 15/15 \\
+            \rowcolor{blue!10}
+            Yahoo     & 0.0197 & 0.0200 & \textbf{5.2} & \textbf{562.4} & 24/30 \\
+            \bottomrule
+        \end{tabular}\par}
+
+        \vspace{1.2em}
+        \begin{itemize}
+            \setlength{\itemsep}{0.5em}
+            \item Local least squares had a slightly lower MAE on all three stocks.
+            \item Both methods passed the average half-spread test and put the same number of prices inside the spread.
+            \item Annealing took \textbf{38 to 108 times as long} as local least squares.
+        \end{itemize}
+    \end{frame}
+
+    \begin{frame}{Experiment Reproduction}
+        \footnotesize
+        I fitted the same 60 calls in Python using SciPy's least-squares solver and PyASA with seed 42. The pricer uses 128 Gauss--Legendre integration points.
+
+        \vspace{1em}
+        {\setlength{\tabcolsep}{3.5pt}
+        \renewcommand{\arraystretch}{1.3}
+        \newcommand{\reproduced}{\cellcolor{blue!8}}
+        \begin{tabular}{w{l}{\dimexpr0.18\linewidth-2\tabcolsep}*{4}{w{c}{\dimexpr0.14\linewidth-2\tabcolsep}}w{c}{\dimexpr0.26\linewidth-2\tabcolsep}}
+            \toprule
+            & \multicolumn{2}{c}{\textbf{Local MAE (\$)}} & \multicolumn{2}{c}{\textbf{ASA MAE (\$)}} & \textbf{Inside spread} \\
+            \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+            \textbf{Stock} & Paper & Reproduction & Paper & Reproduction & Both methods \\
+            \midrule
+            Biogen    & 0.3369 & \reproduced 0.3368 & 0.3436 & \reproduced 0.3459 & 12/15 \\
+            Priceline & 0.3903 & \reproduced 0.3903 & 0.4235 & \reproduced \textbf{0.3964} & 15/15 \\
+            Yahoo     & 0.0197 & \reproduced 0.0194 & 0.0200 & \reproduced 0.0194 & 24/30 \\
+            \bottomrule
+        \end{tabular}\par}
+
+        \vspace{1em}
+        \begin{itemize}
+            \setlength{\itemsep}{0.45em}
+            \item Both pricing examples matched the paper to four decimal places.
+            \item All six fits reproduced the paper's bid--ask counts. The largest MAE difference was \$0.0271 for Priceline with ASA.
+            \item In this run, local fits took \textbf{15--36 ms} and ASA took \textbf{0.71--2.06 s}.
+        \end{itemize}
+    \end{frame}
+
+    \begin{frame}{Reproduction results}
+        \footnotesize
+        Biogen's local fit passed the average test. Its MAE was \textbf{\$0.3368}, below the average half-spread of \textbf{\$0.6933}.
+
+        \vspace{0.8em}
+        \centering
+        \begin{tikzpicture}[x=0.56cm, y=0.63cm, font=\scriptsize]
+            \fill[blue!8] (0.5,-1) rectangle (15.5,1);
+            \draw[gray] (0.5,0) -- (15.5,0);
+            \foreach \y/\label in {1/Ask,0/Mid,-1/Bid}{
+                \node[right] at (15.5,\y) {\label};
+            }
+            \foreach \y in {-2,-1,0,1,2}{
+                \node[left] at (0.5,\y) {$\y$};
+            }
+            \node[rotate=90] at (-0.85,0) {Error in half-spreads};
+            \foreach \i/\err in {
+                1/-0.632525, 2/-0.560121, 3/0.059005, 4/-0.740132, 5/-2.296719,
+                6/0.039557, 7/1.241359, 8/1.484128, 9/0.448926, 10/0.628902,
+                11/-0.268044, 12/0.647787, 13/-0.060521, 14/-0.633809, 15/-0.049041}{
+                \draw[gray] (\i,0) -- (\i,\err);
+                \node at (\i,-2.85) {\i};
+                \pgfmathtruncatemacro{\outside}{abs(\err)>1}
+                \ifnum\outside=1
+                    \node[fill=blue!80!black, rotate=45, inner sep=2pt] at (\i,\err) {};
+                \else
+                    \fill[black!65] (\i,\err) circle (1.7pt);
+                \fi
+            }
+            \node at (8,-3.6) {Biogen option ID in Appendix D};
+        \end{tikzpicture}
+
+        {\scriptsize Options 5, 7 and 8 fell outside the spread in both the paper and the reproduction.\par}
+
+        \vspace{1em}
+        \raggedright
+        \textbf{Option 5}\quad The model price was \$3.84, or \textbf{26 cents below the bid} of \$4.10. Relative to the \$4.30 midpoint, the error was $-2.3$ half-spreads.
+    \end{frame}
+
+    \begin{frame}{Strengths and Limitations}
+        \footnotesize
+        \begin{columns}[T, onlytextwidth]
+            \begin{column}{0.4\linewidth}
+                \textbf{Strengths}
+                \begin{itemize}
+                    \item The paper includes all 60 quotes, pricing examples and calibration code.
+                    \item Bid--ask spreads give a market benchmark for each pricing error.
+                    \item The paper reports both accuracy and runtime for each optimizer.
+                \end{itemize}
+            \end{column}
+            \begin{column}{0.56\linewidth}
+                \textbf{Limitations}
+
+                \begin{itemize}
+                    \item Each stock has only one quote date. The same calls serve for fitting and evaluation.
+                    \item The average error can hide individual misses, as in the Biogen example.
+                    \item The scripts use different starting points and parameter bounds.
+                \end{itemize}
+            \end{column}
+        \end{columns}
+    \end{frame}
+
+    \begin{frame}{Suggested improvements}
+        \footnotesize
+        \begin{itemize}
+            \setlength{\itemsep}{0.9em}
+            \item Give both optimizers the same starting parameters and bounds. Compare how long each takes to reach the same target error.
+            \item Try several starting points and random seeds. Report the median and range of pricing errors and runtimes.
+            \item Hold out one expiry at a time, fit the remaining calls and score the held-out prices. Repeat across more dates and stocks.
+        \end{itemize}
+
+        \vspace{1.5em}
+        \colorbox{blue!8}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small\raggedright\vspace{0.3em}\textbf{The main takeaway:} Start with local least squares. On all three stocks, it was faster than annealing and put just as many prices inside the bid--ask spread.\vspace{0.3em}}}
+    \end{frame}
+
+\end{document}
